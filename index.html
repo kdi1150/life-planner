@@ -902,7 +902,8 @@ function renderOnb(){
       <ul class="rt-list" id="obRList"></ul>
       <div class="row actions"><button class="btn primary" id="obFinish">시작하기</button><button class="btn ghost" id="obBack">이전</button></div>`;
     let msg = '';
-    const plan = () => `평일 ${fmtHM(wdFree)} 중 ${fmtHM(ob.routines.filter(r => r.days.includes(1)).reduce((a,r) => a + planMin(r), 0)/60)} 계획`;
+    const plan = () => { const h = ob.routines.filter(r => r.days.includes(1)).reduce((a,r) => a + planMin(r), 0)/60;
+      return `평일 ${fmtHM(wdFree)} 중 ${fmtHM(h)} 계획${h > wdFree ? ' · 시간보다 많아요' : ''}`; };
     const list = () => {
       $('obQuick').innerHTML = quickHTML(obDays, 'w');
       $('obDays').innerHTML = dayBtns(obDays, 'd');
@@ -925,7 +926,7 @@ function renderOnb(){
       if (!obDays.length){ msg = '하는 날을 하루 이상 골라 주세요.'; list(); return; }
       const r = newRoutine(name, parseInt($('obRMin').value,10), obType, obDays);
       ob.routines.push(r);
-      $('obRName').value = ''; obDays = WHEN.all.slice();
+      $('obRName').value = '';
       msg = `"${name}" 루틴을 넣었어요. ${plan()}`; list();
     };
     $('obRList').onclick = e => { const i = e.target.dataset.del; if (i!=null){ ob.routines.splice(+i,1); msg = ''; list(); } };
