@@ -795,7 +795,7 @@ const freshOb = () => ({...OB0, birth:{...OB0.birth}, routines:[], wd:{...OB0.wd
 const ob = freshOb();
 function syncOb(){ ['sleep','sns','work'].forEach(k => ob[k] = avg7(ob.wd[k], ob.we[k])); }
 syncOb();
-let obWhen = 'all';
+let obDays = [0,1,2,3,4,5,6]; // 온보딩에서 새 루틴의 하는 날
 // applied: 몇 번째 항목까지 그리드에 반영됐는지 (0=나이, 1=수면, 2=SNS, 3=일)
 function obProfile(){
   return {birth:ob.birth, age:ageAt(ob.birth, new Date()), life:ob.life,
@@ -890,35 +890,46 @@ function renderOnb(){
     const wdFree = dayFree({...ob.wd, sns: Math.max(0, ob.wd.sns - ob.cut)}, ageAt(ob.birth, new Date()), ob.retire);
     const sug = ob.cut ? [{name:'되찾은 시간 루틴', min:Math.round(ob.cut*60)}, ...SUGGEST] : SUGGEST;
     c.innerHTML = `${dots()}<h1 class="q">평일 하루 ${fmtHM(wdFree)}, 어디에 쓸까요?</h1>
-      <p class="muted">하는 날을 먼저 고르고 루틴을 넣어 주세요. 요일마다 3개까지예요. 체크할 때마다 오늘 칸이 채워져요.</p>
-      <div class="seg when" id="obWhen" role="group" aria-label="루틴 하는 날">${['all','wd','sat','sun'].map(k=>`<button type="button" data-w="${k}" aria-pressed="${obWhen===k}">${WHEN_NAME[k]}</button>`).join('')}</div>
-      <p class="note">평일은 한 번에 같은 루틴으로, 토요일·일요일은 각각 따로 정할 수 있어요. 월요일만, 수·금만처럼 요일을 하나씩 고르는 건 시작한 뒤 설정에서 할 수 있어요.</p>
-      <div class="chips">${sug.map((s,i)=>`<button class="chip" data-s="${i}">+ ${s.name} ${s.min}분</button>`).join('')}</div>
+      <p class="muted">루틴을 하나 정하고, 하는 날을 바로 골라 주세요. 몇 개든 넣을 수 있어요.</p>
+      <div class="chips">${sug.map((s,i)=>`<button type="button" class="chip" data-s="${i}">${esc(s.name)} ${s.min}분</button>`).join('')}</div>
       <div class="form-grid">
-        <div class="field"><label for="obRName">루틴 이름</label><input type="text" id="obRName" maxlength="20" placeholder="예: 운동"></div>
+        <div class="field"><label for="obRName">루틴 이름</label><input type="text" id="obRName" maxlength="20" placeholder="예: 러닝"></div>
         <div class="field"><label for="obRMin" id="obRMinL">시간 (분)</label><input type="number" id="obRMin" inputmode="numeric" min="5" max="480" step="5" value="${ob.cut ? Math.round(ob.cut*60) : 60}"></div>
       </div>
       <div class="field"><div class="seg when" id="obType" role="group" aria-label="루틴 단위"><button type="button" data-t="time" aria-pressed="true">시간</button><button type="button" data-t="count" aria-pressed="false">횟수</button></div><p class="unit-hint" id="obTypeHint"></p></div>
-      <div class="row"><button class="btn" id="obRAdd">추가</button><span class="note" id="obRNote"></span></div>
+      <div class="field"><label>하는 날</label><div class="seg when" id="obQuick" role="group" aria-label="하는 날 빠르게 고르기"></div><div class="days" id="obDays" role="group" aria-label="하는 날 요일"></div></div>
+      <div class="row"><button type="button" class="btn" id="obRAdd">루틴 추가</button><span class="note" id="obRNote" role="status"></span></div>
       <ul class="rt-list" id="obRList"></ul>
       <div class="row actions"><button class="btn primary" id="obFinish">시작하기</button><button class="btn ghost" id="obBack">이전</button></div>`;
-    const cnt = d => ob.routines.filter(r => r.days.includes(d)).length;
-    const canAdd = () => WHEN[obWhen].every(d => cnt(d) < 3);
+    let msg = '';
+    const plan = () => { const h = ob.routines.filter(r => r.days.includes(1)).reduce((a,r) => a + planMin(r), 0)/60;
+      return `평일 ${fmtHM(wdFree)} 중 ${fmtHM(h)} 계획${h > wdFree ? ' · 시간보다 많아요' : ''}`; };
     const list = () => {
-      $('obRList').innerHTML = ob.routines.map((r,i)=>`<li><span>${esc(r.name)} <span class="muted">${goalText(r)} · ${dayLabel(r.days)}</span></span><button class="btn ghost" data-del="${i}" aria-label="${esc(r.name)} 빼기">빼기</button></li>`).join('');
-      const full = !canAdd();
-      $('obRNote').textContent = full ? `${WHEN_NAME[obWhen]} 루틴은 처음엔 3개까지예요. 더 넣고 싶으면 시작한 뒤 설정에서 얼마든지 더할 수 있어요.` : `평일 ${Math.max(...WHEN.wd.map(cnt))}/3 · 토 ${cnt(6)}/3 · 일 ${cnt(0)}/3 · 평일 ${fmtHM(wdFree)} 중 ${fmtHM(ob.routines.filter(r => r.days.includes(1)).reduce((a,r) => a + planMin(r), 0)/60)} 계획`;
-      $('obRAdd').disabled = full;
-      c.querySelectorAll('.chip').forEach(b => b.disabled = full);
-      c.querySelectorAll('#obWhen button').forEach(b => b.setAttribute('aria-pressed', b.dataset.w === obWhen));
+      $('obQuick').innerHTML = quickHTML(obDays, 'w');
+      $('obDays').innerHTML = dayBtns(obDays, 'd');
+      $('obRList').innerHTML = ob.routines.map((r,i)=>`<li><span>${esc(r.name)} <span class="muted">${goalText(r)} · ${dayLabel(r.days)}</span></span><button type="button" class="btn ghost" data-del="${i}" aria-label="${esc(r.name)} 빼기">빼기</button></li>`).join('');
+      $('obRNote').textContent = msg || (ob.routines.length ? plan() : '');
     };
-    $('obWhen').onclick = e => { const w = e.target.dataset.w; if (w){ obWhen = w; list(); } };
+    $('obQuick').onclick = e => { const w = e.target.dataset.w; if (w){ obDays = WHEN[w].slice(); msg = ''; list(); } };
+    $('obDays').onclick = e => { const d = e.target.dataset.d; if (d == null) return; const n = +d; obDays = obDays.includes(n) ? obDays.filter(x => x !== n) : obDays.concat(n); msg = ''; list(); };
     let obType = 'time';
-    const add = (name, n, type) => { if (!name || !canAdd()) return; ob.routines.push(newRoutine(name, n, type, WHEN[obWhen])); list(); };
-    c.querySelectorAll('.chip').forEach(b => b.onclick = () => { const s = sug[+b.dataset.s]; add(s.name, s.min, 'time'); });
     bindUnit('obType', 'obRMin', 'obRMinL', 'obTypeHint', t => obType = t, 'time');
-    $('obRAdd').onclick = () => { add($('obRName').value.trim(), parseInt($('obRMin').value,10), obType); $('obRName').value=''; };
-    $('obRList').onclick = e => { const i = e.target.dataset.del; if (i!=null){ ob.routines.splice(+i,1); list(); } };
+    c.querySelectorAll('.chip').forEach(b => b.onclick = () => {
+      const s = sug[+b.dataset.s];
+      setUnit('obType', 'obRMin', 'obRMinL', 'obTypeHint', 'time'); obType = 'time';
+      $('obRName').value = s.name; $('obRMin').value = s.min;
+      msg = `${s.name} ${s.min}분, 이제 하는 날을 골라 주세요.`; list();
+    });
+    $('obRAdd').onclick = () => {
+      const name = $('obRName').value.trim();
+      if (!name){ msg = '루틴 이름을 적어 주세요.'; list(); $('obRName').focus(); return; }
+      if (!obDays.length){ msg = '하는 날을 하루 이상 골라 주세요.'; list(); return; }
+      const r = newRoutine(name, parseInt($('obRMin').value,10), obType, obDays);
+      ob.routines.push(r);
+      $('obRName').value = '';
+      msg = `"${name}" 루틴을 넣었어요. ${plan()}`; list();
+    };
+    $('obRList').onclick = e => { const i = e.target.dataset.del; if (i!=null){ ob.routines.splice(+i,1); msg = ''; list(); } };
     $('obFinish').onclick = finishOnb;
     $('obBack').onclick = () => go(4);
     list();
@@ -1282,7 +1293,7 @@ $('clearNo').onclick = () => { $('clearConfirm').hidden = true; };
 $('clearYes').onclick = () => {
   try{ localStorage.removeItem(KEY); }catch(e){}
   closeRun(); S = null; $('clearConfirm').hidden = true;
-  Object.assign(ob, freshOb()); syncOb(); obWhen = 'all';
+  Object.assign(ob, freshOb()); syncOb(); obDays = WHEN.all.slice();
   show('onb');
 };
 
