@@ -369,6 +369,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
           <p class="muted" id="runGoal"></p>
           <div class="run-ring" id="runRing"><span id="runTime">00:00</span></div>
           <p class="note" id="runMsg" aria-live="polite"></p>
+          <p class="note" id="runTip" hidden>화면을 켠 채로 두면 끝날 때 알려 드려요. 화면을 잠그거나 다른 앱을 쓰면 끝 알림이 울리지 않아요. 기록은 앱을 다시 열면 제대로 남아요.</p>
           <div class="row run-btns"><button class="btn" id="runPause">일시정지</button><button class="btn primary" id="runDone">완료</button></div>
           <button class="btn ghost" id="runCancel">기록하지 않고 닫기</button>
           <div class="run-slot" id="runSlot"></div>
@@ -1331,7 +1332,7 @@ function clock(ms){ const s = Math.floor(ms/1000), h = Math.floor(s/3600), m = M
   return h ? `${h}:${p(m)}:${p(x)}` : `${p(m)}:${p(x)}`; }
 async function lockScreen(){ try{ if ('wakeLock' in navigator && !wakeL) { wakeL = await navigator.wakeLock.request('screen'); wakeL.addEventListener('release', () => { wakeL = null; }); } }catch(e){ wakeL = null; } }
 function unlockScreen(){ try{ wakeL && wakeL.release(); }catch(e){} wakeL = null; }
-function beep(){ try{ if (!audio) return; audio.resume && audio.resume();
+async function beep(){ try{ if (!audio) return; if (audio.state !== 'running') await audio.resume();
   [0, .35, .7].forEach(t => { const o = audio.createOscillator(), g = audio.createGain(), t0 = audio.currentTime + t;
     o.frequency.value = 880; o.connect(g); g.connect(audio.destination);
     g.gain.setValueAtTime(.25, t0); g.gain.exponentialRampToValueAtTime(.001, t0 + .3); o.start(t0); o.stop(t0 + .3); }); }catch(e){} }
@@ -1347,6 +1348,7 @@ function openRun(){
   $('runName').textContent = r.name;
   $('runGoal').textContent = c ? `목표 ${r.cnt}회 · 다 하면 '완료'를 눌러 주세요` : `${r.min}분 동안 나에게 집중해요. 끝나면 자동으로 체크돼요.`;
   $('runDone').textContent = c ? '완료' : '여기까지 기록';
+  $('runTip').hidden = c;
   $('run').hidden = false; document.body.style.overflow = 'hidden';
   lockScreen(); clearInterval(runT); runT = setInterval(runTick, 250); runTick();
 }
@@ -1363,6 +1365,8 @@ function closeRun(){ clearInterval(runT); runT = null; $('run').hidden = true; d
 function finishRun(auto){
   const r = runR(); if (!r){ closeRun(); return; }
   const ms = runMs(), k = S.run.k, [yy, mm, dd] = k.split('-').map(Number), d = new Date(yy, mm - 1, dd);
+  // 화면이 꺼져 있다가 늦게 돌아왔다면 실제로 끝난 시각을 알려 드려요
+  const endAt = auto && S.run.at ? S.run.at + r.min * 60000 - S.run.acc : 0, late = endAt && Date.now() - endAt > 60000;
   let mins = Math.max(1, Math.round(ms / 60000));
   if (!isCount(r)) mins = auto ? r.min : Math.min(mins, r.min); else mins = Math.min(mins, 480);
   const before = streakInfo().streak;
@@ -1373,8 +1377,9 @@ function finishRun(auto){
   if (auto) alarm();
   editYesterday = false;
   if (!$('v-today').hidden) renderToday();
+  const hm = t => { const x = new Date(t); return `${x.getHours()}:${String(x.getMinutes()).padStart(2,'0')}`; };
   toast(isCount(r) ? `<b>${esc(r.name)} ${r.cnt}회</b> 완료! <b>+${fmtHM(mins/60)}</b>을 나에게 썼어요`
-                   : `<b>+${fmtHM(mins/60)}</b> 남은 시간 중 ${fmtHM(mins/60)}을 나에게 썼어요`);
+                   : (late ? `타이머는 <b>${hm(endAt)}</b>에 끝났어요. ` : '') + `<b>+${fmtHM(mins/60)}</b> 남은 시간 중 ${fmtHM(mins/60)}을 나에게 썼어요`);
   afterCheck(before);
 }
 $('rList').addEventListener('click', e => { const b = e.target.closest('[data-run]'); if (b) startRun(b.dataset.run); });
@@ -1395,7 +1400,8 @@ function renderAlarm(){ const a = S.alarm || 'both';
   $('alarmNote').textContent = canVibe() ? '휴대폰이 무음이면 소리가 안 날 수 있어요.'
     : '이 휴대폰(아이폰 등)은 앱에서 진동을 쓸 수 없어요. 진동만을 골라도 소리로 알려 드려요.'; }
 /* 다시 연 앱에서도 소리가 나도록, 화면을 처음 누를 때 소리 장치를 준비해요 */
-document.addEventListener('pointerdown', () => { try{ const A = window.AudioContext || window.webkitAudioContext; if (A && !audio) audio = new A(); }catch(x){} }, {capture:true});
+document.addEventListener('pointerdown', () => { try{ const A = window.AudioContext || window.webkitAudioContext; if (A && !audio) audio = new A();
+  if (audio && audio.state === 'suspended') audio.resume().catch(() => {}); }catch(x){} }, {capture:true});
 $('alarmSeg').onclick = e => { const a = e.target.dataset.a; if (!a) return; S.alarm = a; save(); renderAlarm();
   try{ const A = window.AudioContext || window.webkitAudioContext; if (A && !audio) audio = new A(); }catch(x){}
   alarm(); };
@@ -1423,8 +1429,9 @@ document.addEventListener('click', e => { const b = e.target.closest('#nav butto
 function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
 show(S ? 'today' : 'onb');
-/* 다른 날 시작해 놓고 잊은 타이머는 기록하지 않고 버려요 */
-if (S && S.run && S.run.k !== keyOf(new Date())){ S.run = null; save(); }
+/* 다른 날 시작해 놓고 잊은 스톱워치·멈춘 타이머는 버려요. 밤에 켜 두고 자정을 넘겨 끝난 타이머는 시작한 날로 기록해요 */
+if (S && S.run && S.run.k !== keyOf(new Date())){ const r = runR();
+  if (!(r && !isCount(r) && runMs() >= r.min * 60000)){ S.run = null; save(); } }
 if (S && S.run) openRun();
 })();
 </script>
